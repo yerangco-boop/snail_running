@@ -28,6 +28,8 @@ import '../widgets/clay/clay_card.dart';
 import '../widgets/clay/clay_image_button.dart';
 import '../widgets/clay/clay_style.dart';
 import '../widgets/home/pre_run_view.dart';
+import '../widgets/run/border_track.dart';
+import '../widgets/run/run_scenes.dart';
 import '../widgets/snail_animation.dart';
 
 enum WorkoutState { idle, countdown, running, paused }
@@ -78,6 +80,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   LatLng _mapCenter = const LatLng(37.5665, 126.9780); // 서울 기본값
   bool _hasLocation = false;
+  // 시작 직후 달팽이가 크게 튀어나오는 장면을 보여 주는 동안 true
+  bool _showStartPop = false;
 
   StreamSubscription<Position>? _positionSub;
   LatLng? _lastGpsPoint; // 마지막으로 거리 누적에 반영된 지점 (원시 좌표)
@@ -813,7 +817,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _doStartWorkout() async {
-    setState(() => _workoutState = WorkoutState.running);
+    setState(() {
+      _workoutState = WorkoutState.running;
+      _showStartPop = true;
+    });
     _applyWakelock(true);
     _workoutStartWeather = _weather;
     _announceWorkoutStart();
@@ -1436,10 +1443,34 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _workoutStartedAt = null;
     WorkoutSnapshot.clear();
     _saveToDb();
-    _showSummaryDialog();
+    _showFinishThenSummary();
     // 운동 종료 직후 로그가 파일에 확실히 반영되도록 즉시 flush
     // (평소엔 3초 주기 버퍼링이라, 종료 직후 바로 공유하면 최신 로그가 누락될 수 있음)
     FileLogger.instance.flushNow();
+  }
+
+  // 목표 대비 진행률 (0 = 출발, 1 이상 = 달성). 테두리 달리기의 달팽이 위치에 씀
+  double get _goalProgress {
+    if (_s.goalType == GoalType.distance) {
+      return _s.targetDistanceKm > 0 ? _distanceKm / _s.targetDistanceKm : 0;
+    }
+    final goalSeconds = _s.targetTimeMinutes * 60;
+    return goalSeconds > 0 ? _seconds / goalSeconds : 0;
+  }
+
+  // 목표를 달성했으면 가슴줄을 끊고 크게 춤추는 장면을 먼저 보여 준 뒤 결과 팝업을 띄움.
+  // 달성하지 못했으면 큰 장면 없이 바로 결과 팝업(아쉬워하는 모습을 화면 가득 보이지 않게)
+  Future<void> _showFinishThenSummary() async {
+    if (_goalProgress >= 1 && mounted) {
+      await showGeneralDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        barrierColor: Colors.transparent,
+        transitionDuration: const Duration(milliseconds: 150),
+        pageBuilder: (ctx, _, __) => FinishScene(onDone: () => Navigator.of(ctx).pop()),
+      );
+    }
+    if (mounted) _showSummaryDialog();
   }
 
   void _announceWorkoutSummary() {
@@ -1950,8 +1981,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
 
           // ── UI 콘텐츠 ────────────────────────────────────────
+          // 화면 둘레에 길을 내고 달팽이가 목표 진행률만큼 그 길을 달림. 안쪽 내용은 길 폭만큼 들어감
           SafeArea(
-            child: Column(
+            child: BorderTrack(
+              progress: _goalProgress,
+              paused: isPaused,
+              child: Column(
               children: [
                 // ── 상단 메트릭 3개 ──────────────────────────────
                 _buildMetricsRow(),
@@ -1965,8 +2000,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 // ── 중앙: 거리 (가장 크고 굵게) ──────────────────
                 Expanded(
                   child: Center(
+                    // 길을 낸 만큼 자리가 줄어, 좁거나 짧은 화면에서는 가운데 묶음 전체를 비율로 줄임
+                    child: FittedBox(
+                    fit: BoxFit.scaleDown,
                     child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         if (isPaused) ...[
                           Container(
@@ -1987,11 +2025,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           ),
                           const SizedBox(height: 20),
                         ],
-                        SnailAnimation(
-                          kind: isPaused ? SnailKind.runStill : SnailKind.run,
-                          bodyHeight: 64,
-                        ),
-                        const SizedBox(height: 8),
                         GestureDetector(
                           onTap: _cycleMainDisplay,
                           behavior: HitTestBehavior.opaque,
@@ -2041,41 +2074,57 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             ],
                           ),
                         ),
+                        // 목표를 넘겨 달팽이가 가슴줄 앞에서 제자리로 달리는 동안의 안내
+                        if (_goalProgress >= 1)
+                          Container(
+                            margin: const EdgeInsets.only(top: 14),
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: Tokens.warnFace,
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: const Text(
+                              '목표 달성! 계속 달리는 중',
+                              style: TextStyle(
+                                  fontSize: 13, fontWeight: FontWeight.w600, color: Tokens.warnText),
+                            ),
+                          ),
                       ],
+                    ),
                     ),
                   ),
                 ),
 
                 // ── 하단 컨트롤 ─────────────────────────────────
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 36),
+                  padding: const EdgeInsets.only(bottom: 6),
                   child: isPaused ? _buildPausedControls() : _buildRunningControl(),
                 ),
-              ],
-            ),
-          ),
-
-          // ── 지도 출처 표시 ───────────────────────────────────
-          // 배경 지도 타일이 OpenStreetMap 데이터라 표기가 이용 조건임.
-          // FlutterMap 안에 넣으면 위의 그라디언트 오버레이(알파 0.9)에 가려지므로
-          // 오버레이보다 위에, 하단 컨트롤의 56px 여백 안에 얹는다
-          SafeArea(
-            child: Align(
-              alignment: Alignment.bottomCenter,
-              child: IgnorePointer(
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
+                // ── 지도 출처 표시 ─────────────────────────────────
+                // 배경 지도 타일이 OpenStreetMap 데이터라 표기가 이용 조건임.
+                // FlutterMap 안에 넣으면 위의 그라디언트 오버레이(알파 0.9)에 가려지므로
+                // 오버레이보다 위인 이 자리(버튼 아래, 테두리 길 바로 안쪽)에 둔다
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 4),
                   child: Text(
                     '지도 © OpenStreetMap contributors',
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: Tokens.inkMuted,
-                    ),
+                    style: TextStyle(fontSize: 10, color: Tokens.inkMuted),
                   ),
                 ),
+              ],
               ),
             ),
           ),
+
+          // ── 시작 직후: 달팽이가 크게 튀어나왔다가 출발 깃발로 내려앉는 장면 ──
+          if (_showStartPop)
+            Positioned.fill(
+              child: StartPopScene(
+                onDone: () {
+                  if (mounted) setState(() => _showStartPop = false);
+                },
+              ),
+            ),
         ],
       ),
     );
@@ -2137,10 +2186,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Widget _buildMetricsRow() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      // 테두리 길 안쪽이라 좌우 여백은 작게 둠
+      padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
       child: ClayCard(
         radius: 24,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
         child: Row(
           children: [
             Expanded(child: _metricItem('페이스', _avgPaceDisplay)),
@@ -2204,12 +2254,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 color: Tokens.inkSoft,
                 letterSpacing: 1)),
         const SizedBox(height: 4),
-        Text(value,
-            style: TextStyle(
-              fontSize: 19,
-              color: Tokens.ink,
-              fontWeight: FontWeight.w600,
-            )),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(value,
+              style: TextStyle(
+                fontSize: 19,
+                color: Tokens.ink,
+                fontWeight: FontWeight.w600,
+              )),
+        ),
       ],
     );
   }
