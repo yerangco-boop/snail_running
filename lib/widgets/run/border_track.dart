@@ -28,11 +28,19 @@ class BorderTrack extends StatelessWidget {
   static const double margin = 8;
 
   /// 좁은 화면(폴드 접힘 등)에서는 길을 조금 좁혀 안쪽 내용 자리를 남김
-  static double laneFor(double width) => width < 340 ? 34 : 40;
+  static double laneFor(double width) => width < 340 ? 38 : 46;
+
+  /// 달팽이 몸 높이. 길보다 조금 크게 해서 잘 보이게 함(길 양쪽으로 6씩 넘침).
+  /// 2026-12-01 폰 확인에서 "너무 작다"는 의견으로 38 → 58로 키움 (임의로 정한 값)
+  static double snailFor(double width) => laneFor(width) + 12;
 
   /// 깃발 오른쪽 출발 자리, 가슴줄 왼쪽 멈춤 자리 (아래쪽 가운데에서 잰 거리)
-  static const double _startOffset = 34;
-  static const double _stopOffset = 46;
+  static const double _startOffset = 42;
+  static const double _stopOffset = 58;
+
+  /// 진행률이 바뀔 때 다음 자리까지 미끄러지듯 가는 시간. 진행률은 1초에 한 번쯤 바뀌므로
+  /// 그보다 조금 길게 잡아 멈칫거림 없이 이어지게 함 (바로 옮기면 뚝뚝 끊겨 보였음)
+  static const Duration glide = Duration(milliseconds: 1100);
 
   /// 길의 한가운데 선
   static Rect centerLine(Size size, double lane) => Rect.fromLTRB(
@@ -57,10 +65,21 @@ class BorderTrack extends StatelessWidget {
       builder: (context, constraints) {
         final size = constraints.biggest;
         final lane = laneFor(size.width);
-        final pose = poseFor(size, lane, progress);
+        final snail = snailFor(size.width);
         // 달팽이 그림이 들어갈 정사각형 (돌려도 잘리지 않게 넉넉히)
-        final box = lane + 12;
+        final box = snail + 14;
+        // 달리기 그림은 왼쪽을 보고 있어 좌우를 뒤집어 진행 방향(오른쪽)을 보게 함
+        final sprite = Transform.flip(
+          flipX: true,
+          child: Center(
+            child: SnailAnimation(
+              kind: paused ? SnailKind.runStill : SnailKind.run,
+              bodyHeight: snail,
+            ),
+          ),
+        );
         return Stack(
+          clipBehavior: Clip.none,
           children: [
             Positioned.fill(
               child: IgnorePointer(child: CustomPaint(painter: _LanePainter(lane: lane))),
@@ -68,26 +87,24 @@ class BorderTrack extends StatelessWidget {
             Positioned.fill(
               child: Padding(padding: EdgeInsets.all(margin + lane), child: child),
             ),
-            Positioned(
-              left: pose.position.dx - box / 2,
-              top: pose.position.dy - box / 2,
-              width: box,
-              height: box,
-              child: IgnorePointer(
-                child: Transform.rotate(
-                  angle: pose.angle,
-                  // 달리기 그림은 왼쪽을 보고 있어 좌우를 뒤집어 진행 방향(오른쪽)을 보게 함
-                  child: Transform.flip(
-                    flipX: true,
-                    child: Center(
-                      child: SnailAnimation(
-                        kind: paused ? SnailKind.runStill : SnailKind.run,
-                        bodyHeight: lane - 2,
-                      ),
-                    ),
+            // 진행률이 바뀌면 그 사이를 일정한 속도로 이어서 움직임
+            TweenAnimationBuilder<double>(
+              tween: Tween<double>(end: progress.clamp(0.0, 1.0)),
+              duration: glide,
+              curve: Curves.linear,
+              child: sprite,
+              builder: (context, shown, child) {
+                final pose = poseFor(size, lane, shown);
+                return Positioned(
+                  left: pose.position.dx - box / 2,
+                  top: pose.position.dy - box / 2,
+                  width: box,
+                  height: box,
+                  child: IgnorePointer(
+                    child: Transform.rotate(angle: pose.angle, child: child),
                   ),
-                ),
-              ),
+                );
+              },
             ),
           ],
         );

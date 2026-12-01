@@ -88,6 +88,27 @@ void main() {
       }
     }
 
+    testWidgets('진행률이 바뀌면 뚝 끊겨 옮기지 않고 그 사이를 이어서 움직인다', (tester) async {
+      const size = Size(393, 700);
+      tester.view.physicalSize = size * 2;
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      Widget app(double p) => MaterialApp(
+          home: Scaffold(body: BorderTrack(progress: p, paused: false, child: const SizedBox())));
+      await tester.pumpWidget(app(0.10));
+      final from = tester.getRect(find.byType(SnailAnimation)).center;
+      await tester.pumpWidget(app(0.14));
+      // 바뀐 직후에는 아직 제자리
+      expect((tester.getRect(find.byType(SnailAnimation)).center - from).distance, lessThan(1));
+      await tester.pump(BorderTrack.glide ~/ 2);
+      final mid = tester.getRect(find.byType(SnailAnimation)).center;
+      await tester.pump(BorderTrack.glide);
+      final to = tester.getRect(find.byType(SnailAnimation)).center;
+      expect((to - from).distance, greaterThan(20));
+      // 중간 시점에는 출발 자리와 도착 자리의 가운데쯤
+      expect((mid - from).distance, closeTo((to - from).distance / 2, 3));
+    });
+
     test('진행할수록 길을 따라 앞으로만 간다', () {
       const size = Size(393, 700);
       var prev = -1.0;
