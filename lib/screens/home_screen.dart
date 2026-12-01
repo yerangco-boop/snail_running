@@ -34,6 +34,7 @@ import '../widgets/run/border_track.dart';
 import '../widgets/run/run_scenes.dart';
 import '../widgets/snail_animation.dart';
 import '../utils/measurement_filters.dart';
+import '../utils/moving_clock.dart';
 
 enum WorkoutState { idle, countdown, running, paused }
 
@@ -286,6 +287,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   // _routePoints와 같은 순서의 기압계 높이(m, 러닝 시작 = 0). 센서가 없으면 전부 null
   final List<double?> _routeBaroHeights = [];
   final Barometer _barometer = Barometer();
+  // 거리가 늘고 있던 시간만 셈 — 시간 목표일 때 테두리 달팽이를 움직이는 기준
+  final MovingClock _movingClock = MovingClock();
 
   void _addRoutePoint(LatLng point, double altitude) {
     _routePoints.add(point);
@@ -1602,6 +1605,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return goalSeconds > 0 ? _seconds / goalSeconds : 0;
   }
 
+  // 테두리 달팽이가 간 정도. 거리 목표는 거리 그대로라 서 있으면 저절로 멈춤.
+  // 시간 목표는 거리가 늘고 있던 시간만 세어, 서 있는 동안에는 제자리 달리기를 함.
+  // 목표 시간이 다 되면(달성) 서 있었더라도 가슴줄 앞으로 감.
+  double get _snailProgress {
+    if (_s.goalType == GoalType.distance || _goalProgress >= 1) return _goalProgress;
+    final goalSeconds = _s.targetTimeMinutes * 60;
+    return goalSeconds > 0 ? _movingClock.seconds / goalSeconds : 0;
+  }
+
   // 목표를 달성했으면 가슴줄을 끊고 크게 춤추는 장면을 먼저 보여 준 뒤 결과 팝업을 띄움.
   // 달성하지 못했으면 큰 장면 없이 바로 결과 팝업(아쉬워하는 모습을 화면 가득 보이지 않게)
   Future<void> _showFinishThenSummary() async {
@@ -1651,6 +1663,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _workoutTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       setState(() {
         _seconds++;
+        _movingClock.tick(_distanceKm);
         // 이 1초 구간에 실제로 걸음이 감지되고 있었는지 기록 — 평균 케이던스의 분모로 씀
         if (_liveCadenceSpm > 0) _cadenceActiveSeconds++;
       });
@@ -1671,6 +1684,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     setState(() {
       _distanceKm = 0.0;
       _seconds = 0;
+      _movingClock.reset();
       _lastAnnouncedKm = 0;
       _lapStartSeconds = 0;
       _halfAnnounced = false;
@@ -2128,7 +2142,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           // 화면 둘레에 길을 내고 달팽이가 목표 진행률만큼 그 길을 달림. 안쪽 내용은 길 폭만큼 들어감
           SafeArea(
             child: BorderTrack(
-              progress: _goalProgress,
+              progress: _snailProgress,
               paused: isPaused,
               child: Column(
               children: [
