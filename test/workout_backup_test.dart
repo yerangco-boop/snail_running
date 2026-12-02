@@ -59,4 +59,14 @@ void main() {
     final picked = selectNewWorkouts([plain], [full, plain, other, other]);
     expect(picked.map((r) => r.date), [full.date, other.date]);
   });
+
+  test('한 건만 저장하면 그 한 건만 들어 있고, 파일 이름은 시작 날짜·시각이다', () {
+    final back = decodeWorkoutBackup(encodeWorkoutBackup([plain]));
+    expect(back.length, 1);
+    expect(back.single.date, plain.date);
+    expect(singleWorkoutFileName(plain), '달팽이러닝_기록_20261110_1900.json');
+    expect(singleWorkoutFileName(WorkoutRecord(
+      date: DateTime(2026, 1, 2, 3, 4), distanceKm: 1, durationSeconds: 1, avgPaceSecPerKm: 1,
+    )), '달팽이러닝_기록_20260102_0304.json');
+  });
 }

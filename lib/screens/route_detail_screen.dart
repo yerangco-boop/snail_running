@@ -1,5 +1,8 @@
+import 'dart:convert';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import '../widgets/clay/clay_card.dart';
 import '../theme/tokens.dart';
@@ -7,6 +10,7 @@ import '../models/app_settings.dart';
 import '../models/workout_record.dart';
 import '../utils/route_utils.dart';
 import '../utils/elevation_profile.dart';
+import '../utils/workout_backup.dart';
 
 // 이력 카드 탭 시 그날 기록을 한 화면에 모아 보여주는 상세 화면 —
 // 상단 지도(경로 + km/랩 마커) + 통계 카드 + 랩별 기록을 스크롤로 이어 붙임
@@ -81,6 +85,22 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   ThemePreset get _p => widget.settings.preset;
   Color get _accent => widget.settings.accent;
 
+  // 이 러닝 한 건만 파일로 저장 (2026-12-02). 설정의 전체 내보내기와 같은 모양이라 가져오기도 그대로 됨.
+  // 분석용으로 최근 러닝만 보낼 때 매번 전체 기록을 담지 않으려고 추가
+  Future<void> _exportThisRecord() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final saved = await const MethodChannel('snail_running/files').invokeMethod<bool>('saveFile', {
+        'fileName': singleWorkoutFileName(widget.record),
+        'bytes': Uint8List.fromList(utf8.encode(encodeWorkoutBackup([widget.record]))),
+      });
+      if (saved != true) return; // 사용자가 취소
+      messenger.showSnackBar(const SnackBar(content: Text('이 기록을 파일로 저장했습니다.')));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('기록을 저장하지 못했습니다: $e')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final record = widget.record;
@@ -95,6 +115,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
           '${record.formattedDate} (${record.weekday})',
           style: TextStyle(color: _p.onBackground, fontSize: 18),
         ),
+        actions: [
+          if (!kIsWeb)
+            TextButton.icon(
+              onPressed: _exportThisRecord,
+              icon: Icon(Icons.save_alt, color: _p.onBackground),
+              label: Text('파일로 저장', style: TextStyle(color: _p.onBackground, fontSize: 14)),
+            ),
+        ],
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),

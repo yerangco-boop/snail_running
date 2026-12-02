@@ -14,6 +14,13 @@ String encodeWorkoutBackup(List<WorkoutRecord> records, {DateTime? now}) => json
       'workouts': records.map((r) => r.toMap()..remove('id')).toList(),
     });
 
+/// 한 건만 저장할 때의 파일 이름 — 러닝을 시작한 날짜·시각으로 지음 (예: 달팽이러닝_기록_20261202_1923.json)
+String singleWorkoutFileName(WorkoutRecord r) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  final d = r.date;
+  return '달팽이러닝_기록_${d.year}${two(d.month)}${two(d.day)}_${two(d.hour)}${two(d.minute)}.json';
+}
+
 /// 달팽이 러닝 기록 파일이 아니면 [FormatException]
 List<WorkoutRecord> decodeWorkoutBackup(String text) {
   final Object? decoded;
