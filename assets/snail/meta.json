@@ -28,5 +28,17 @@
     "avgBodyHeightRatio": 0.851,
     "bytes": 2359626,
     "readBackFrames": 120
+  },
+  "finish": {
+    "frames": 75,
+    "fps": 15,
+    "width": 480,
+    "height": 465,
+    "loop": 1,
+    "opaqueBackground": "#FCF9F3",
+    "lastFrameSnailTopRatio": 0.206,
+    "lastFrameSnailBottomRatio": 0.843,
+    "bytes": 506504,
+    "readBackFrames": 75
   }
 }

@@ -5,7 +5,7 @@ import '../../theme/tokens.dart';
 import '../snail_animation.dart';
 
 // 시작과 도착을 크게 보여 주는 두 장면 (2026-12-01, 시안 v4·v5).
-// 새 그림 없이 지금 있는 달팽이 그림(홈·달리기·응원)을 키워서 씀.
+// 시작 장면은 지금 있는 달팽이 그림(홈)을 키워서 씀. 도착 장면은 2026-12-02에 영상으로 새로 만듦.
 // 장면 길이와 문구("도착!", "목표 달성!")는 임의로 정한 값.
 
 /// 시작 직후: 달팽이가 가운데에서 크게 튀어나온 뒤 아래쪽 출발 깃발 쪽으로 작아지며 내려앉음.
@@ -78,14 +78,21 @@ class _StartPopSceneState extends State<StartPopScene> with SingleTickerProvider
   }
 }
 
-/// 목표를 달성하고 정지했을 때: 달팽이가 크게 달려 들어와 가슴줄을 끊고, 이어서 크게 춤을 춘다.
+/// 목표를 달성하고 정지했을 때: 달팽이가 옆에서 달려 들어오다 정면으로 돌아 가슴줄을 끊고
+/// 두 팔을 번쩍 든 뒤(힉스필드로 만든 영상, 2026-12-02), 이어서 크게 춤을 춘다.
 /// 화면을 누르면 바로 끝난다.
 class FinishScene extends StatefulWidget {
   const FinishScene({super.key, required this.onDone});
   final VoidCallback onDone;
 
-  static const arriveDuration = Duration(milliseconds: 1500);
+  /// 도착 영상 길이(75장, 초당 15장)
+  static const arriveDuration = Duration(milliseconds: 5000);
   static const danceDuration = Duration(milliseconds: 3200);
+
+  /// 가슴줄이 끊어지는 때 — 이때부터 "도착!"을 보임
+  static const tapeBreakAt = Duration(milliseconds: 2900);
+
+  static const _arriveAsset = 'assets/snail/snail_finish.webp';
 
   @override
   State<FinishScene> createState() => _FinishSceneState();
@@ -102,8 +109,25 @@ class _FinishSceneState extends State<FinishScene> with SingleTickerProviderStat
     ..forward();
   bool _done = false;
 
-  static final double _arriveShare = FinishScene.arriveDuration.inMilliseconds /
-      (FinishScene.arriveDuration + FinishScene.danceDuration).inMilliseconds;
+  static final int _totalMs = (FinishScene.arriveDuration + FinishScene.danceDuration).inMilliseconds;
+  static final double _arriveShare = FinishScene.arriveDuration.inMilliseconds / _totalMs;
+  static final double _breakShare = FinishScene.tapeBreakAt.inMilliseconds / _totalMs;
+
+  // 영상에서 춤으로 넘어가는 겹침 시간의 비율(0.35초)
+  static final double _fadeShare = 350 / _totalMs;
+
+  // 도착 영상(가로 480 × 세로 465)에서 마지막 장 달팽이의 머리 끝·발 끝 위치(세로 비율).
+  // 이어지는 춤 그림을 같은 자리·같은 크기에 놓기 위한 값
+  static const double _clipAspect = 480 / 465;
+  static const double _lastTop = 0.206;
+  static const double _lastBottom = 0.843;
+
+  @override
+  void initState() {
+    super.initState();
+    // 한 번만 재생되는 그림이라, 앞서 본 적이 있으면 끝 장면에 멈춰 있지 않도록 다시 읽게 함
+    imageCache.evict(const AssetImage(FinishScene._arriveAsset));
+  }
 
   void _finish() {
     if (_done) return;
@@ -128,63 +152,72 @@ class _FinishSceneState extends State<FinishScene> with SingleTickerProviderStat
           child: LayoutBuilder(
             builder: (context, constraints) {
               final size = constraints.biggest;
-              final big = math.min(size.width * 0.58, size.height * 0.32);
+              // 영상은 화면 폭을 채우되, 세로가 화면의 62%를 넘지 않게
+              final clipW = math.min(size.width, size.height * 0.62 * _clipAspect);
+              final clipH = clipW / _clipAspect;
+              final clipTop = (size.height - clipH) * 0.4;
+              final snailH = (_lastBottom - _lastTop) * clipH;
               return AnimatedBuilder(
                 animation: _c,
                 builder: (context, _) {
-                  final arriving = _c.value < _arriveShare;
-                  final a = (_c.value / _arriveShare).clamp(0.0, 1.0);
+                  final dance = ((_c.value - _arriveShare) / _fadeShare).clamp(0.0, 1.0);
                   final d = ((_c.value - _arriveShare) / (1 - _arriveShare)).clamp(0.0, 1.0);
+                  final arrived = ((_c.value - _breakShare) * _totalMs / 250).clamp(0.0, 1.0);
                   return Stack(
-                    alignment: Alignment.center,
                     children: [
-                      if (arriving) ...[
-                        // 가슴줄: 달팽이가 가운데에 닿는 순간(a ≈ 0.7) 끊어져 날림
+                      if (dance < 1)
+                        Positioned(
+                          left: (size.width - clipW) / 2,
+                          top: clipTop,
+                          width: clipW,
+                          height: clipH,
+                          child: Opacity(
+                            opacity: 1 - dance,
+                            child: Image.asset(
+                              FinishScene._arriveAsset,
+                              fit: BoxFit.fill,
+                              gaplessPlayback: true,
+                              filterQuality: FilterQuality.medium,
+                              excludeFromSemantics: true,
+                            ),
+                          ),
+                        ),
+                      if (dance > 0) ...[
                         Positioned.fill(
                           child: CustomPaint(
-                            painter: _TapePainter(
-                              breakT: ((a - 0.7) / 0.3).clamp(0.0, 1.0),
-                              y: size.height * 0.44,
-                              postX: size.width / 2 + big * 0.42,
-                              height: big * 1.1,
+                            painter: _RaysPainter(
+                              opacity: dance,
+                              radius: snailH * 0.7,
+                              centerY: clipTop + (_lastTop + _lastBottom) / 2 * clipH,
                             ),
                           ),
-                        ),
-                        Align(
-                          alignment: const Alignment(0, -0.12),
-                          child: Transform.translate(
-                            offset: Offset(
-                                -size.width * 0.75 * (1 - Curves.easeOutCubic.transform(a)), 0),
-                            child: Transform.flip(
-                              flipX: true,
-                              child: SnailAnimation(kind: SnailKind.run, bodyHeight: big * 0.85),
-                            ),
-                          ),
-                        ),
-                        Align(
-                          alignment: const Alignment(0, 0.42),
-                          child: Opacity(
-                            opacity: ((a - 0.7) / 0.2).clamp(0.0, 1.0),
-                            child: const Text('도착!',
-                                style: TextStyle(
-                                    fontSize: 34, fontWeight: FontWeight.w800, color: Tokens.coralDisplay)),
-                          ),
-                        ),
-                      ] else ...[
-                        Positioned.fill(
-                          child: CustomPaint(painter: _RaysPainter(opacity: 1, radius: big * 0.66)),
                         ),
                         Positioned.fill(child: CustomPaint(painter: _ConfettiPainter(t: d))),
-                        Align(
-                          alignment: const Alignment(0, -0.12),
-                          child: SnailAnimation(kind: SnailKind.cheer, bodyHeight: big),
-                        ),
-                        const Align(
-                          alignment: Alignment(0, 0.46),
-                          child: Text('목표 달성!',
-                              style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800, color: Tokens.ink)),
+                        // 춤 그림의 발 끝을 영상 마지막 장의 발 끝에 맞춤
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: size.height - (clipTop + _lastBottom * clipH),
+                          child: Opacity(
+                            opacity: dance,
+                            child: Center(child: SnailAnimation(kind: SnailKind.cheer, bodyHeight: snailH * 1.08)),
+                          ),
                         ),
                       ],
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: clipTop + clipH + 12,
+                        child: Opacity(
+                          opacity: arrived,
+                          child: Text(dance > 0.5 ? '목표 달성!' : '도착!',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                  fontSize: 34,
+                                  fontWeight: FontWeight.w800,
+                                  color: dance > 0.5 ? Tokens.ink : Tokens.coralDisplay)),
+                        ),
+                      ),
                     ],
                   );
                 },
@@ -198,14 +231,15 @@ class _FinishSceneState extends State<FinishScene> with SingleTickerProviderStat
 }
 
 class _RaysPainter extends CustomPainter {
-  _RaysPainter({required this.opacity, required this.radius});
+  _RaysPainter({required this.opacity, required this.radius, this.centerY});
   final double opacity;
   final double radius;
+  final double? centerY; // 없으면 화면 높이의 44%
 
   @override
   void paint(Canvas canvas, Size size) {
     if (opacity <= 0) return;
-    final c = Offset(size.width / 2, size.height * 0.44);
+    final c = Offset(size.width / 2, centerY ?? size.height * 0.44);
     final p = Paint()
       ..color = const Color(0xFFF6B49B).withValues(alpha: opacity)
       ..strokeWidth = 5
@@ -218,35 +252,8 @@ class _RaysPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RaysPainter old) => old.opacity != opacity || old.radius != radius;
-}
-
-class _TapePainter extends CustomPainter {
-  _TapePainter({required this.breakT, required this.y, required this.postX, required this.height});
-  final double breakT; // 0 = 팽팽함, 1 = 끊어져 날아감
-  final double y;
-  final double postX;
-  final double height;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final post = Paint()
-      ..color = const Color(0xFF5B4636)
-      ..strokeWidth = 6
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(Offset(postX, y - height / 2), Offset(postX, y + height / 2), post);
-    final tape = Paint()
-      ..color = Tokens.danger.withValues(alpha: 1 - 0.6 * breakT)
-      ..strokeWidth = 8
-      ..strokeCap = StrokeCap.round;
-    final mid = Offset(size.width / 2, y);
-    // 끊어진 두 조각이 각각 기둥 쪽과 왼쪽 바깥으로 젖혀짐
-    canvas.drawLine(Offset(postX, y), mid + Offset(20, -60) * breakT + Offset(postX - mid.dx, 0) * breakT * 0.6, tape);
-    canvas.drawLine(mid + Offset(-30, 50) * breakT, Offset(-10, y + 70 * breakT), tape);
-  }
-
-  @override
-  bool shouldRepaint(_TapePainter old) => old.breakT != breakT;
+  bool shouldRepaint(_RaysPainter old) =>
+      old.opacity != opacity || old.radius != radius || old.centerY != centerY;
 }
 
 class _ConfettiPainter extends CustomPainter {

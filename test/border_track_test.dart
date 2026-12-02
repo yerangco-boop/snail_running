@@ -145,7 +145,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(home: FinishScene(onDone: () => done++)));
       await tester.pump(const Duration(milliseconds: 1200));
       expect(find.text('도착!'), findsOneWidget);
-      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(FinishScene.arriveDuration);
       expect(find.text('목표 달성!'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pump(FinishScene.danceDuration);
