@@ -45,7 +45,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     if (r.hasRoute && baro != null) {
       _elevation = ElevationProfile.compute(
         r.routePoints!,
-        baro,
+        // 출발 자리를 다시 지날 때마다 높이가 같아지도록, 날씨로 흘러간 만큼을 뺌
+        removeDriftAtStart(r.routePoints!, baro),
         totalDistanceKm: r.distanceKm,
         smoothRadius: 2,
         climbThresholdM: 1.5,

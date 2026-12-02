@@ -134,3 +134,70 @@ class ElevationProfile {
     );
   }
 }
+
+/// 기압계 높이가 시간이 지나며 흘러간 만큼을 빼 줌 (2026-12-02).
+/// 기압은 날씨에 따라 조금씩 변해서, 평평한 운동장을 30분 돌면 1~2m 내려간(또는 올라간) 것처럼
+/// 보였음(12/2 실측 -1.5m). 출발 자리를 다시 지날 때마다 그 높이는 출발 때와 같아야 하므로,
+/// 그때 벌어져 있는 만큼을 흘러간 양으로 보고 그 사이 구간에서 고르게 빼 줌.
+/// 마지막으로 출발 자리를 지난 뒤에는 그때의 양을 그대로 뺌(운동장을 떠나 언덕을 오르는 구간).
+/// 출발 자리로 돌아온 적이 없으면 아무것도 바꾸지 않음.
+/// 반경 8m·최소 30점 간격은 임의로 정한 값 — 12/2 기록에서 운동장을 떠나는 길(출발 자리에서
+/// 9.8m, 이미 오르는 중)이 기준점으로 잡히지 않는 크기로 고름.
+List<double?> removeDriftAtStart(
+  List<LatLng> points,
+  List<double?> heights, {
+  double radiusM = 8,
+  int minGapPoints = 30,
+}) {
+  final n = math.min(points.length, heights.length);
+  if (n == 0 || heights.first == null) return heights;
+  const dist = Distance();
+  // 기준점: (점 번호, 그때 흘러가 있던 양)
+  final anchorIndex = <int>[0];
+  final anchorDrift = <double>[0];
+  final base = heights.first!;
+  var left = false; // 출발 자리를 한 번이라도 벗어났는지
+  int? best; // 이번에 지나가는 동안 출발 자리에 가장 가까웠던 점
+  var bestDist = double.infinity;
+  void closePass() {
+    final b = best;
+    if (b != null && b - anchorIndex.last >= minGapPoints) {
+      anchorIndex.add(b);
+      anchorDrift.add(heights[b]! - base);
+    }
+    best = null;
+    bestDist = double.infinity;
+  }
+
+  for (var i = 0; i < n; i++) {
+    final d = dist.as(LengthUnit.Meter, points.first, points[i]);
+    if (d > radiusM) {
+      closePass();
+      left = true;
+    } else if (left && heights[i] != null && d < bestDist) {
+      best = i;
+      bestDist = d;
+    }
+  }
+  closePass();
+  if (anchorIndex.length == 1) return heights;
+
+  final out = List<double?>.of(heights);
+  var k = 0;
+  for (var i = 0; i < n; i++) {
+    final h = heights[i];
+    if (h == null) continue;
+    while (k + 1 < anchorIndex.length && anchorIndex[k + 1] <= i) {
+      k++;
+    }
+    final double drift;
+    if (k + 1 < anchorIndex.length) {
+      final t = (i - anchorIndex[k]) / (anchorIndex[k + 1] - anchorIndex[k]);
+      drift = anchorDrift[k] + (anchorDrift[k + 1] - anchorDrift[k]) * t;
+    } else {
+      drift = anchorDrift[k];
+    }
+    out[i] = h - drift;
+  }
+  return out;
+}
