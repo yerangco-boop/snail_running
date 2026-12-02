@@ -10,6 +10,7 @@ import 'border_path.dart';
 ///   깃발 바로 왼쪽의 가슴줄 앞까지 옴
 /// - 목표를 넘기면([progress] ≥ 1) 가슴줄 앞에서 제자리로 계속 달림
 /// - 달팽이는 가는 방향을 바라보도록 옆모습 그림을 길을 따라 돌려 씀
+/// - 달팽이는 길보다 훨씬 커서 안쪽 내용(숫자·글자) 위에 떠서 지나감 (터치는 막지 않음)
 /// 안쪽 내용([child])은 길 폭만큼 안으로 들어간다.
 class BorderTrack extends StatelessWidget {
   const BorderTrack({
@@ -30,34 +31,37 @@ class BorderTrack extends StatelessWidget {
   /// 좁은 화면(폴드 접힘 등)에서는 길을 조금 좁혀 안쪽 내용 자리를 남김
   static double laneFor(double width) => width < 340 ? 38 : 46;
 
-  /// 달팽이 몸 높이. 길보다 조금 크게 해서 잘 보이게 함(길 양쪽으로 6씩 넘침).
-  /// 2026-12-01 폰 확인에서 "너무 작다"는 의견으로 38 → 58로 키움 (임의로 정한 값)
-  static double snailFor(double width) => laneFor(width) + 12;
+  /// 달팽이 몸 높이. 38 → 58(12/1) → 120(12/3, 사용자가 시안 v6에서 "많이 크게"를 고름).
+  /// 길보다 커서 숫자·글자 위로 떠서 지나감
+  static const double snailBody = 120;
 
-  /// 깃발 오른쪽 출발 자리, 가슴줄 왼쪽 멈춤 자리 (아래쪽 가운데에서 잰 거리)
-  static const double _startOffset = 42;
-  static const double _stopOffset = 58;
+  /// 깃발 오른쪽 출발 자리, 가슴줄 왼쪽 멈춤 자리 (아래쪽 가운데에서 잰 거리).
+  /// 가로 320 화면에서 아래쪽 면의 곧은 구간(가운데에서 80)을 벗어나지 않는 가장 먼 거리
+  static const double _startOffset = 80;
+  static const double _stopOffset = 80;
 
   /// 진행률이 바뀔 때 다음 자리까지 미끄러지듯 가는 시간. 진행률은 1초에 한 번쯤 바뀌므로
   /// 그보다 조금 길게 잡아 멈칫거림 없이 이어지게 함 (바로 옮기면 뚝뚝 끊겨 보였음)
   static const Duration glide = Duration(milliseconds: 1100);
 
-  /// 길의 한가운데 선
-  static Rect centerLine(Size size, double lane) => Rect.fromLTRB(
-      margin + lane / 2, margin + lane / 2, size.width - margin - lane / 2, size.height - margin - lane / 2);
+  /// 달팽이 중심이 지나가는 선. 달팽이가 화면 밖으로 잘리지 않도록 몸 높이의 절반만큼 안쪽
+  static const double _snailInset = snailBody / 2 + 4;
+  static Rect snailLine(Size size) => Rect.fromLTRB(
+      _snailInset, _snailInset, size.width - _snailInset, size.height - _snailInset);
 
-  static const double _cornerRadius = 14;
+  /// 모퉁이를 도는 반지름. 크게 잡으면 좁은 화면(가로 320)에서 아래쪽 면에 달팽이가 설 자리가 없어짐
+  static const double _cornerRadius = 16;
 
   /// 진행률 → 둘레 위의 위치(0~1)
-  static double pathFraction(Size size, double lane, double progress) {
-    final perimeter = borderPerimeter(centerLine(size, lane), _cornerRadius);
+  static double pathFraction(Size size, double progress) {
+    final perimeter = borderPerimeter(snailLine(size), _cornerRadius);
     final from = _startOffset / perimeter;
     final to = 1 - _stopOffset / perimeter;
     return from + (to - from) * progress.clamp(0.0, 1.0);
   }
 
-  static BorderPose poseFor(Size size, double lane, double progress) =>
-      borderPoseAt(centerLine(size, lane), _cornerRadius, pathFraction(size, lane, progress));
+  static BorderPose poseFor(Size size, double progress) =>
+      borderPoseAt(snailLine(size), _cornerRadius, pathFraction(size, progress));
 
   @override
   Widget build(BuildContext context) {
@@ -65,9 +69,9 @@ class BorderTrack extends StatelessWidget {
       builder: (context, constraints) {
         final size = constraints.biggest;
         final lane = laneFor(size.width);
-        final snail = snailFor(size.width);
+        const snail = snailBody;
         // 달팽이 그림이 들어갈 정사각형 (돌려도 잘리지 않게 넉넉히)
-        final box = snail + 14;
+        const box = snail + 14;
         // 달리기 그림은 왼쪽을 보고 있어 좌우를 뒤집어 진행 방향(오른쪽)을 보게 함
         final sprite = Transform.flip(
           flipX: true,
@@ -94,7 +98,7 @@ class BorderTrack extends StatelessWidget {
               curve: Curves.linear,
               child: sprite,
               builder: (context, shown, child) {
-                final pose = poseFor(size, lane, shown);
+                final pose = poseFor(size, shown);
                 return Positioned(
                   left: pose.position.dx - box / 2,
                   top: pose.position.dy - box / 2,

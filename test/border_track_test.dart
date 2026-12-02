@@ -74,15 +74,16 @@ void main() {
           final inner = tester.getRect(find.byKey(const ValueKey('inner')));
           expect(inner, Rect.fromLTRB(BorderTrack.margin + lane, BorderTrack.margin + lane,
               size.width - BorderTrack.margin - lane, size.height - BorderTrack.margin - lane));
-          // 달팽이는 화면 안에 있고 중심이 길 위에 있음
+          // 달팽이 중심은 화면 가장자리에서 몸 높이의 절반 넘게 떨어져 있어 잘리지 않음
           final snail = tester.getRect(find.byType(SnailAnimation));
-          expect(Offset.zero & size, predicate<Rect>((s) => s.contains(snail.center)));
-          expect(inner.deflate(1).contains(snail.center), isFalse);
+          const half = BorderTrack.snailBody / 2;
+          expect(snail.center.dx, inInclusiveRange(half, size.width - half));
+          expect(snail.center.dy, inInclusiveRange(half, size.height - half));
           // 목표를 넘겨도 가슴줄(가운데 바로 왼쪽) 앞 아래쪽 면에 머묾
           if (progress >= 1) {
-            expect(snail.center.dy, closeTo(size.height - BorderTrack.margin - lane / 2, 1));
-            expect(snail.center.dx, lessThan(size.width / 2 - 28));
-            expect(snail.center.dx, greaterThan(size.width / 2 - 80));
+            expect(snail.center.dy, closeTo(size.height - half - 4, 1));
+            expect(snail.center.dx, lessThan(size.width / 2 - 28 - 40));
+            expect(snail.center.dx, greaterThan(size.width / 2 - 130));
           }
         });
       }
@@ -113,7 +114,7 @@ void main() {
       const size = Size(393, 700);
       var prev = -1.0;
       for (var i = 0; i <= 100; i++) {
-        final f = BorderTrack.pathFraction(size, 40, i / 100);
+        final f = BorderTrack.pathFraction(size, i / 100);
         expect(f, greaterThan(prev));
         prev = f;
       }
