@@ -40,5 +40,15 @@
     "lastFrameSnailBottomRatio": 0.843,
     "bytes": 506504,
     "readBackFrames": 75
+  },
+  "finishDance": {
+    "frames": 75,
+    "fps": 15,
+    "width": 480,
+    "height": 465,
+    "loop": 1,
+    "opaqueBackground": "#FCF9F3",
+    "bytes": 504040,
+    "readBackFrames": 75
   }
 }

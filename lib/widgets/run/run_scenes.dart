@@ -79,7 +79,8 @@ class _StartPopSceneState extends State<StartPopScene> with SingleTickerProvider
 }
 
 /// 목표를 달성하고 정지했을 때: 달팽이가 옆에서 달려 들어오다 정면으로 돌아 가슴줄을 끊고
-/// 두 팔을 번쩍 든 뒤(힉스필드로 만든 영상, 2026-12-02), 이어서 크게 춤을 춘다.
+/// 두 팔을 번쩍 든 뒤, 그 자리에서 뒤돌아 엉덩이를 흔드는 춤을 춘다(둘 다 힉스필드로 만든 영상,
+/// 춤은 2026-12-04에 "뛰기만 한다, 엉덩이 흔드는 익살스러운 춤이면 좋겠다"는 의견으로 교체).
 /// 화면을 누르면 바로 끝난다.
 class FinishScene extends StatefulWidget {
   const FinishScene({super.key, required this.onDone});
@@ -87,12 +88,15 @@ class FinishScene extends StatefulWidget {
 
   /// 도착 영상 길이(75장, 초당 15장)
   static const arriveDuration = Duration(milliseconds: 5000);
-  static const danceDuration = Duration(milliseconds: 3200);
+
+  /// 춤 영상 길이(75장, 초당 15장). 도착 영상의 마지막 장에서 그대로 이어짐
+  static const danceDuration = Duration(milliseconds: 5000);
 
   /// 가슴줄이 끊어지는 때 — 이때부터 "도착!"을 보임
   static const tapeBreakAt = Duration(milliseconds: 2900);
 
   static const _arriveAsset = 'assets/snail/snail_finish.webp';
+  static const _danceAsset = 'assets/snail/snail_finish_dance.webp';
 
   @override
   State<FinishScene> createState() => _FinishSceneState();
@@ -113,11 +117,10 @@ class _FinishSceneState extends State<FinishScene> with SingleTickerProviderStat
   static final double _arriveShare = FinishScene.arriveDuration.inMilliseconds / _totalMs;
   static final double _breakShare = FinishScene.tapeBreakAt.inMilliseconds / _totalMs;
 
-  // 영상에서 춤으로 넘어가는 겹침 시간의 비율(0.35초)
+  // 빛살·글자가 바뀌는 데 걸리는 시간의 비율(0.35초)
   static final double _fadeShare = 350 / _totalMs;
 
-  // 도착 영상(가로 480 × 세로 465)에서 마지막 장 달팽이의 머리 끝·발 끝 위치(세로 비율).
-  // 이어지는 춤 그림을 같은 자리·같은 크기에 놓기 위한 값
+  // 영상(가로 480 × 세로 465)에서 서 있는 달팽이의 머리 끝·발 끝 위치(세로 비율) — 빛살 자리에 씀
   static const double _clipAspect = 480 / 465;
   static const double _lastTop = 0.206;
   static const double _lastBottom = 0.843;
@@ -127,6 +130,7 @@ class _FinishSceneState extends State<FinishScene> with SingleTickerProviderStat
     super.initState();
     // 한 번만 재생되는 그림이라, 앞서 본 적이 있으면 끝 장면에 멈춰 있지 않도록 다시 읽게 함
     imageCache.evict(const AssetImage(FinishScene._arriveAsset));
+    imageCache.evict(const AssetImage(FinishScene._danceAsset));
   }
 
   void _finish() {
@@ -165,23 +169,20 @@ class _FinishSceneState extends State<FinishScene> with SingleTickerProviderStat
                   final arrived = ((_c.value - _breakShare) * _totalMs / 250).clamp(0.0, 1.0);
                   return Stack(
                     children: [
-                      if (dance < 1)
-                        Positioned(
-                          left: (size.width - clipW) / 2,
-                          top: clipTop,
-                          width: clipW,
-                          height: clipH,
-                          child: Opacity(
-                            opacity: 1 - dance,
-                            child: Image.asset(
-                              FinishScene._arriveAsset,
-                              fit: BoxFit.fill,
-                              gaplessPlayback: true,
-                              filterQuality: FilterQuality.medium,
-                              excludeFromSemantics: true,
-                            ),
-                          ),
+                      // 춤 영상의 첫 장이 도착 영상의 마지막 장과 같아서 겹침 없이 바로 바꿈
+                      Positioned(
+                        left: (size.width - clipW) / 2,
+                        top: clipTop,
+                        width: clipW,
+                        height: clipH,
+                        child: Image.asset(
+                          dance > 0 ? FinishScene._danceAsset : FinishScene._arriveAsset,
+                          fit: BoxFit.fill,
+                          gaplessPlayback: true,
+                          filterQuality: FilterQuality.medium,
+                          excludeFromSemantics: true,
                         ),
+                      ),
                       if (dance > 0) ...[
                         Positioned.fill(
                           child: CustomPaint(
@@ -193,16 +194,6 @@ class _FinishSceneState extends State<FinishScene> with SingleTickerProviderStat
                           ),
                         ),
                         Positioned.fill(child: CustomPaint(painter: _ConfettiPainter(t: d))),
-                        // 춤 그림의 발 끝을 영상 마지막 장의 발 끝에 맞춤
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: size.height - (clipTop + _lastBottom * clipH),
-                          child: Opacity(
-                            opacity: dance,
-                            child: Center(child: SnailAnimation(kind: SnailKind.cheer, bodyHeight: snailH * 1.08)),
-                          ),
-                        ),
                       ],
                       Positioned(
                         left: 0,
