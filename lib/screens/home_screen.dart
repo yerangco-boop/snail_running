@@ -263,6 +263,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final List<double> _reliableLapMeters = [];
   double _lastLapDistanceKm = 0.0;
   bool _lapIntervalHadUnreliableGps = false;
+  bool _offLapCourse = false;
   double? get _learnedLapMeters {
     if (_reliableLapMeters.isEmpty) return _seededLapMeters;
     final sorted = List<double>.from(_reliableLapMeters)..sort();
@@ -933,6 +934,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _reliableLapMeters.clear();
     _lastLapDistanceKm = 0.0;
     _lapIntervalHadUnreliableGps = false;
+    _offLapCourse = false;
     _workoutStartedAt = DateTime.now();
     // 러닝 전 위치가 저장된 코스 근처면 한 바퀴 거리를 처음부터 쓴다
     if (_hasLocation) _seedLapFromMemory(_mapCenter, '시작 위치');
@@ -1309,7 +1311,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             if (fixReliable) _addRoutePoint(smoothed, pos.altitude);
             _checkAudioGuide();
           });
-          if (!fixReliable && learnedLap != null) _checkDistanceLap(learnedLap);
+          if (learnedLap != null) {
+            // 코스를 벗어난 동안 간 거리는 바퀴로 치지 않는다 (12/3: 코스를 떠나 차로 가는 동안
+            // 한 바퀴 거리마다 바퀴가 올라감). 돌아오면 그때부터 다시 한 바퀴 거리를 잰다
+            final lapStart = _lapStartPoint;
+            final onCourse = lapStart == null ||
+                canBeOnLapCourse(
+                  distFromStartMeters: Geolocator.distanceBetween(
+                      lapStart.latitude, lapStart.longitude, rawPoint.latitude, rawPoint.longitude),
+                  accuracyMeters: pos.accuracy,
+                  lapMeters: learnedLap,
+                );
+            if (!onCourse) {
+              if (!_offLapCourse) {
+                FileLogger.instance.log(
+                    '[LAP] 코스 벗어남(한 바퀴 ${learnedLap.toStringAsFixed(0)}m의 절반보다 멀리) → 바퀴 세기 멈춤');
+              }
+              _lastLapDistanceKm = _distanceKm;
+              _lapIntervalHadUnreliableGps = true;
+            } else {
+              if (_offLapCourse) FileLogger.instance.log('[LAP] 코스로 돌아옴 → 바퀴 세기 다시 시작');
+              if (!fixReliable) _checkDistanceLap(learnedLap);
+            }
+            _offLapCourse = !onCourse;
+          }
           _lastGpsPoint = rawPoint;
           _lastGpsTime = now;
           _stepsAtLastGpsFix = _totalSteps;

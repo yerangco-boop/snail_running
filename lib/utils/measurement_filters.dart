@@ -33,3 +33,14 @@ bool isStationary({required bool accelAlive, required bool stepsAlive}) =>
 /// 2026-10-27 10/23 로그: 걸음당 1.1~1.5m(케이던스 105spm)로 부풀었음.
 double stepBoundMeters(int stepsDelta, {double maxStrideMeters = 1.2}) =>
     stepsDelta * maxStrideMeters + 2.0;
+
+/// 출발점에서 이만큼 떨어진 곳이 한 바퀴 [lapMeters]짜리 코스 위일 수 있는지.
+/// 출발점을 지나는 닫힌 길에서는 출발점에서 직선으로 반 바퀴 길이보다 멀어질 수 없으므로,
+/// 위치 오차([accuracyMeters])를 빼고도 그보다 멀면 코스를 벗어난 것이다.
+/// 2026-12-03 기록: 코스를 떠나 차로 3km를 가는 동안 "한 바퀴 거리(309m)마다 한 바퀴"가 12번 세어졌음.
+bool canBeOnLapCourse({
+  required double distFromStartMeters,
+  required double accuracyMeters,
+  required double lapMeters,
+}) =>
+    distFromStartMeters - accuracyMeters <= lapMeters / 2;

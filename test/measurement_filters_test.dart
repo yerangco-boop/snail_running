@@ -62,4 +62,23 @@ void main() {
       expect(ok!.lapMeters, 340);
     });
   });
+
+  group('canBeOnLapCourse', () {
+    test('한 바퀴 309m 운동장 안(가장 먼 곳 약 100m)은 코스 위', () {
+      expect(canBeOnLapCourse(distFromStartMeters: 100, accuracyMeters: 25, lapMeters: 309), isTrue);
+      expect(canBeOnLapCourse(distFromStartMeters: 0, accuracyMeters: 60, lapMeters: 309), isTrue);
+    });
+    test('반 바퀴 길이를 넘어도 위치 오차 안이면 코스 위로 봄', () {
+      expect(canBeOnLapCourse(distFromStartMeters: 190, accuracyMeters: 40, lapMeters: 309), isTrue);
+    });
+    test('차로 3km 떨어진 곳은 코스 밖', () {
+      expect(canBeOnLapCourse(distFromStartMeters: 2996, accuracyMeters: 30, lapMeters: 309), isFalse);
+    });
+    test('운동장을 나와 170m 떨어진 언덕도 오차가 작으면 코스 밖', () {
+      expect(canBeOnLapCourse(distFromStartMeters: 170, accuracyMeters: 8, lapMeters: 309), isFalse);
+    });
+    test('큰 코스(한 바퀴 800m)는 그만큼 멀리까지 코스 위', () {
+      expect(canBeOnLapCourse(distFromStartMeters: 350, accuracyMeters: 25, lapMeters: 800), isTrue);
+    });
+  });
 }
