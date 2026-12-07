@@ -264,6 +264,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   double _lastLapDistanceKm = 0.0;
   bool _lapIntervalHadUnreliableGps = false;
   bool _offLapCourse = false;
+  // 탈것을 타는 동안에는 걸음이 있어도 거리·바퀴를 세지 않는다 (12/5·12/6 기차 기록)
+  final VehicleDetector _vehicle = VehicleDetector();
   double? get _learnedLapMeters {
     if (_reliableLapMeters.isEmpty) return _seededLapMeters;
     final sorted = List<double>.from(_reliableLapMeters)..sort();
@@ -935,6 +937,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _lastLapDistanceKm = 0.0;
     _lapIntervalHadUnreliableGps = false;
     _offLapCourse = false;
+    _vehicle.reset();
     _workoutStartedAt = DateTime.now();
     // 러닝 전 위치가 저장된 코스 근처면 한 바퀴 거리를 처음부터 쓴다
     if (_hasLocation) _seedLapFromMemory(_mapCenter, '시작 위치');
@@ -1111,11 +1114,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         final rawPoint = LatLng(pos.latitude, pos.longitude);
         final now = pos.timestamp;
         final fixReliable = pos.accuracy <= _gpsReliableAccuracyMeters;
+        final wasInVehicle = _vehicle.inVehicle;
+        final vehicleSec = now.millisecondsSinceEpoch / 1000.0;
+        _vehicle.expire(vehicleSec);
+        if (fixReliable) {
+          _vehicle.add(timeSec: vehicleSec, latitude: pos.latitude, longitude: pos.longitude);
+        }
+        if (_vehicle.inVehicle != wasInVehicle) {
+          FileLogger.instance.log(_vehicle.inVehicle
+              ? '[GPS] 탈것 감지(걷거나 달릴 수 없는 속도가 이어짐) → 거리·바퀴 멈춤'
+              : '[GPS] 탈것에서 내림 → 거리·바퀴 다시 셈');
+        }
         // ── GPS 튐 걸러내기 (화면을 켠 러닝에서도 러닝당 5~9번, 1초에 10~27m 점프) ──
         // 거리는 상한으로 막았지만 그 점이 지도 경로선·스무딩·바퀴 판정에 그대로 섞였다.
         // 직전 좌표가 정확했고 간격이 짧은 정밀 구간에서, 속도나 걸음 수로 설명 안 되는
         // 점프면 이 점을 통째로 버린다(기준점도 그대로 둠). 3번 연속이면 실제 이동으로 받아들임.
-        if (fixReliable && !degraded && _lastGpsPoint != null && _lastGpsTime != null &&
+        if (!_vehicle.inVehicle &&
+            fixReliable && !degraded && _lastGpsPoint != null && _lastGpsTime != null &&
             _lastGpsFixAccuracy <= _gpsReliableAccuracyMeters) {
           final preElapsed = now.difference(_lastGpsTime!).inMilliseconds / 1000.0;
           if (preElapsed >= _minGpsIntervalSec && preElapsed <= _gpsReliableMaxGapSec) {
@@ -1164,7 +1179,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         final learnedLap = _learnedLapMeters;
         // 한 바퀴 거리도 모르고 GPS도 나쁘면(저정밀) 위치로 판정하지 않는다 — 오차만큼
         // 반경을 넓혀 세면 가짜 바퀴가 생김(10/19: 21바퀴, 실제 12~13). 못 세는 쪽이 안전.
-        if (fixReliable || (learnedLap == null && !degraded)) {
+        if (!_vehicle.inVehicle && (fixReliable || (learnedLap == null && !degraded))) {
           _checkLapCompletion(
             fixReliable ? smoothed : rawPoint,
             approachMeters: math.max(_lapApproachMeters, pos.accuracy),
@@ -1175,6 +1190,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
         if (_lastGpsPoint != null && _lastGpsTime != null) {
           final elapsedSec = now.difference(_lastGpsTime!).inMilliseconds / 1000.0;
+          // 탈것을 타는 동안: 거리는 그대로 두고 기준점만 따라가게 한다(경로선은 계속 그림).
+          // 그 사이 간 거리가 바퀴 거리에 들어가지 않도록 바퀴 기준도 함께 당긴다
+          if (_vehicle.inVehicle) {
+            _lastGpsPoint = rawPoint;
+            _lastGpsTime = now;
+            _stepsAtLastGpsFix = _totalSteps;
+            _lastGpsFixAccuracy = pos.accuracy;
+            _lastLapDistanceKm = _distanceKm;
+            _lapIntervalHadUnreliableGps = true;
+            setState(() {
+              if (fixReliable) _addRoutePoint(smoothed, pos.altitude);
+              _mapCenter = smoothed;
+              _hasLocation = true;
+            });
+            return;
+          }
           // 센서는 살아 있는데 걸음이 없으면 제자리 — GPS가 몇 m 흔들려도 거리는 그대로.
           // 기준점은 계속 갱신해 흔들림이 쌓이지 않게 한다 (책상 위에서 0.01km가 나오던 문제)
           if (isStationary(accelAlive: _accelAlive, stepsAlive: _stepsAlive)) {
@@ -1588,6 +1619,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _lastGpsFixAccuracy = 999.0;
     _gpsRejectStreak = 0;
     _gpsRejectStreakStart = null;
+    _vehicle.reset();
     _startGpsTracking();
     _startStepDetection();
     _launchTimer();

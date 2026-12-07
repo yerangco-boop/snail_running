@@ -81,4 +81,97 @@ void main() {
       expect(canBeOnLapCourse(distFromStartMeters: 350, accuracyMeters: 25, lapMeters: 800), isTrue);
     });
   });
+
+  group('VehicleDetector', () {
+    // 위도 1도 ≈ 111,195m. 북쪽으로 초당 [mps] m씩 가는 좌표를 [everySec]초마다 넣는다
+    bool feed(VehicleDetector d, double fromSec, int seconds, double mps,
+        {double startLat = 37.0, int everySec = 1, Map<int, double> spikeAt = const {}}) {
+      for (var i = 0; i <= seconds; i += everySec) {
+        d.expire(fromSec + i);
+        d.add(
+          timeSec: fromSec + i,
+          latitude: startLat + (mps * i + (spikeAt[i] ?? 0)) / 111195.0,
+          longitude: 127.9,
+        );
+      }
+      return d.inVehicle;
+    }
+
+    test('슬로우 조깅(시속 7km)은 탈것이 아니다', () {
+      expect(feed(VehicleDetector(), 0, 120, 7 / 3.6), isFalse);
+    });
+
+    test('빠른 달리기(시속 20km)에 GPS 튐이 섞여도 탈것이 아니다', () {
+      for (final at in [3, 6, 7, 30, 60]) {
+        final d = VehicleDetector();
+        var entered = false;
+        for (var i = 0; i <= 120; i++) {
+          d.add(
+            timeSec: i.toDouble(),
+            latitude: 37.0 + (20 / 3.6 * i + (i == at ? 27 : 0)) / 111195.0,
+            longitude: 127.9,
+          );
+          entered = entered || d.inVehicle;
+        }
+        expect(entered, isFalse, reason: '튐 위치 $at초');
+      }
+    });
+
+    test('연달아 두 번 튀어도(각 27m) 탈것이 아니다', () {
+      final d = VehicleDetector();
+      var entered = false;
+      for (var i = 0; i <= 60; i++) {
+        d.add(
+          timeSec: i.toDouble(),
+          latitude: 37.0 + (7 / 3.6 * i + (i == 30 || i == 31 ? 27 : 0)) / 111195.0,
+          longitude: 127.9,
+        );
+        entered = entered || d.inVehicle;
+      }
+      expect(entered, isFalse);
+    });
+
+    test('기차(시속 100km)는 10초 안에 탈것으로 본다', () {
+      expect(feed(VehicleDetector(), 0, 9, 100 / 3.6), isTrue);
+    });
+
+    test('느린 시내 택시(시속 28km)도 탈것으로 본다', () {
+      expect(feed(VehicleDetector(), 0, 20, 28 / 3.6), isTrue);
+    });
+
+    test('차가 서면 내린 것으로 보고, 다시 달리면 다시 탈것으로 본다', () {
+      final d = VehicleDetector();
+      expect(feed(d, 0, 20, 60 / 3.6), isTrue);
+      const lat = 37.0 + 60 / 3.6 * 20 / 111195.0;
+      expect(feed(d, 21, 25, 1.2, startLat: lat), isFalse);
+      expect(feed(d, 47, 20, 60 / 3.6, startLat: lat), isTrue);
+    });
+
+    test('좌표가 잠깐 끊겨도(터널 60초) 직전 판정을 유지한다', () {
+      final d = VehicleDetector();
+      expect(feed(d, 0, 20, 80 / 3.6), isTrue);
+      expect(d.expire(80), isTrue);
+    });
+
+    test('내린 뒤 정확한 좌표가 드물게만 와도 90초가 지나면 풀린다', () {
+      final d = VehicleDetector();
+      expect(feed(d, 0, 20, 80 / 3.6), isTrue);
+      const lat = 37.0 + 80 / 3.6 * 20 / 111195.0;
+      // 13초에 한 번만 정확한 좌표 — 창(12초)에 두 점이 들어가지 않아 판정을 못 냄
+      expect(feed(d, 21, 130, 7 / 3.6, startLat: lat, everySec: 13), isFalse);
+    });
+
+    test('내린 뒤 정확한 좌표가 아예 없어도 90초가 지나면 풀린다', () {
+      final d = VehicleDetector();
+      expect(feed(d, 0, 20, 80 / 3.6), isTrue);
+      expect(d.expire(20 + 91), isFalse);
+    });
+
+    test('reset하면 처음 상태로 돌아간다', () {
+      final d = VehicleDetector();
+      feed(d, 0, 20, 80 / 3.6);
+      d.reset();
+      expect(d.inVehicle, isFalse);
+    });
+  });
 }

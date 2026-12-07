@@ -1,6 +1,8 @@
 // 화면 켬/끔과 무관하게 같은 측정값을 내기 위한 순수 판정 함수 모음 (2026-10-27).
 // 화면 상태·GPS 상태에 의존하지 않도록 입력값만으로 판정하게 분리해 단위 테스트가 가능하다.
 
+import 'dart:math' as math;
+
 /// 이전 좌표 → 이번 좌표 이동이 GPS 튐인지 판정한다.
 /// - 순간 속도가 [maxSpeedKmh]를 넘거나
 /// - 보폭을 아는 상태에서, 그 사이 걸음 수(+초당 1.5m 여유+3m)로 설명되지 않는 이동이면 튐.
@@ -44,3 +46,75 @@ bool canBeOnLapCourse({
   required double lapMeters,
 }) =>
     distFromStartMeters - accuracyMeters <= lapMeters / 2;
+
+/// 탈것(기차·차)을 타고 있는지 정확한 좌표의 흐름만으로 판정한다.
+/// 2026-12-05·06 기록: 기차 61km·85km를 타는 동안 서서 움직인 걸음이 "달린 것"으로 받아들여져
+/// 2.1km·3.1km가 거리로 들어갔다(걸음이 있으면 GPS 이동을 걸음당 보폭×1.6 + 초당 1.5m까지 인정하므로).
+/// - 최근 [minWindowSec]~[maxWindowSec]초 동안의 직선 속도가 [enterKmh]를 넘는 판정이
+///   [confirmCount]번 이어지면 탈것. 튄 좌표 하나는 판정을 한두 번만 흔들므로 걸리지 않는다.
+/// - 같은 식으로 [exitKmh] 아래가 [confirmCount]번 이어지면 내린 것.
+/// - 정확한 좌표가 [holdSec]초 넘게 판정을 못 내면(내려서 건물 안·화면 끔 등) 내린 것으로 본다.
+///   그보다 짧은 끊김(터널)에서는 직전 판정을 유지한다.
+class VehicleDetector {
+  VehicleDetector({
+    this.enterKmh = 25.0,
+    this.exitKmh = 15.0,
+    this.minWindowSec = 6.0,
+    this.maxWindowSec = 12.0,
+    this.confirmCount = 3,
+    this.holdSec = 90.0,
+  });
+
+  final double enterKmh;
+  final double exitKmh;
+  final double minWindowSec;
+  final double maxWindowSec;
+  final int confirmCount;
+  final double holdSec;
+
+  final List<List<double>> _fixes = []; // [초, 위도, 경도]
+  int _streak = 0;
+  double? _lastJudgedSec;
+  bool inVehicle = false;
+
+  void reset() {
+    _fixes.clear();
+    _streak = 0;
+    _lastJudgedSec = null;
+    inVehicle = false;
+  }
+
+  /// 좌표가 올 때마다(정확하든 아니든) 부른다. 판정을 오래 못 내면 내린 것으로 돌린다.
+  bool expire(double timeSec) {
+    final last = _lastJudgedSec;
+    if (inVehicle && last != null && timeSec - last > holdSec) reset();
+    return inVehicle;
+  }
+
+  /// 정확한 좌표가 올 때마다 부른다. [timeSec]은 어떤 기준이든 초 단위로 늘어나는 시각.
+  bool add({required double timeSec, required double latitude, required double longitude}) {
+    _fixes.removeWhere((f) => timeSec - f[0] > maxWindowSec || f[0] > timeSec);
+    _fixes.add([timeSec, latitude, longitude]);
+    final oldest = _fixes.first;
+    final dt = timeSec - oldest[0];
+    if (dt < minWindowSec) return inVehicle;
+    _lastJudgedSec = timeSec;
+    final kmh = _haversineMeters(oldest[1], oldest[2], latitude, longitude) / dt * 3.6;
+    final flip = inVehicle ? kmh < exitKmh : kmh > enterKmh;
+    _streak = flip ? _streak + 1 : 0;
+    if (_streak >= confirmCount) {
+      inVehicle = !inVehicle;
+      _streak = 0;
+    }
+    return inVehicle;
+  }
+
+  static double _haversineMeters(double lat1, double lon1, double lat2, double lon2) {
+    const r = 6371000.0;
+    final p1 = lat1 * math.pi / 180, p2 = lat2 * math.pi / 180;
+    final dp = p2 - p1, dl = (lon2 - lon1) * math.pi / 180;
+    final h = math.sin(dp / 2) * math.sin(dp / 2) +
+        math.cos(p1) * math.cos(p2) * math.sin(dl / 2) * math.sin(dl / 2);
+    return 2 * r * math.asin(math.sqrt(h));
+  }
+}
