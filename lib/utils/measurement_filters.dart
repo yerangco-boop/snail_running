@@ -47,6 +47,21 @@ bool canBeOnLapCourse({
 }) =>
     distFromStartMeters - accuracyMeters <= lapMeters / 2;
 
+/// 여러 바퀴 거리 중 서로 비슷한(±[tolerance]) 것이 [minCount]개 이상 모인 묶음의 중앙값.
+/// 그런 묶음이 없으면 null — 한 번뿐인 거리는 "이 코스의 한 바퀴"로 믿지 않는다.
+/// 2026-12-15 기록: 코스 밖에 다녀온 1,384m짜리 바퀴 하나가 한 바퀴 거리로 학습·저장되어,
+/// 그 뒤 사흘 동안 240m마다 지나간 출발점 통과가 "60% 미달"로 버려졌다(실제 7→2, 10→4바퀴).
+double? consistentLapMeters(List<double> laps, {double tolerance = 0.2, int minCount = 2}) {
+  List<double> best = const [];
+  for (final c in laps) {
+    final group = laps.where((x) => (x - c).abs() <= c * tolerance).toList();
+    if (group.length > best.length) best = group;
+  }
+  if (best.length < minCount) return null;
+  final sorted = List<double>.from(best)..sort();
+  return sorted[sorted.length ~/ 2];
+}
+
 /// 탈것(기차·차)을 타고 있는지 정확한 좌표의 흐름만으로 판정한다.
 /// 2026-12-05·06 기록: 기차 61km·85km를 타는 동안 서서 움직인 걸음이 "달린 것"으로 받아들여져
 /// 2.1km·3.1km가 거리로 들어갔다(걸음이 있으면 GPS 이동을 걸음당 보폭×1.6 + 초당 1.5m까지 인정하므로).

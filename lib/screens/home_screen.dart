@@ -266,11 +266,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _offLapCourse = false;
   // 탈것을 타는 동안에는 걸음이 있어도 거리·바퀴를 세지 않는다 (12/5·12/6 기차 기록)
   final VehicleDetector _vehicle = VehicleDetector();
-  double? get _learnedLapMeters {
-    if (_reliableLapMeters.isEmpty) return _seededLapMeters;
-    final sorted = List<double>.from(_reliableLapMeters)..sort();
-    return sorted[sorted.length ~/ 2];
-  }
+  // 비슷한 바퀴가 2개 이상 모였을 때만 그 중앙값을 믿는다(12/20, consistentLapMeters 참고).
+  // 아직 없으면 저장된 값(같은 출발점일 때)을 쓴다
+  double? get _learnedLapMeters =>
+      consistentLapMeters(_reliableLapMeters) ?? _seededLapMeters;
 
   LatLng _applyEma(LatLng raw) {
     final prev = _emaPoint;
@@ -631,8 +630,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _saveLapMemory() {
     final start = _lapStartPoint;
-    final lap = _learnedLapMeters;
-    if (start == null || lap == null || _reliableLapMeters.isEmpty) return;
+    final lap = consistentLapMeters(_reliableLapMeters);
+    if (start == null || lap == null) return;
     _lapMemory = LapMemory(lat: start.latitude, lon: start.longitude, lapMeters: lap);
     _lapMemory!.save();
   }
@@ -1497,8 +1496,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final sinceLapMeters = (_lapClosestDistanceKm - _lastLapDistanceKm) * 1000.0;
     // 한 바퀴 거리를 배운 뒤에는 그 60%도 안 달렸는데 시작점을 "지나간" 것은 잡음으로 본다
     // (특히 부정확 구간에서 거리로 센 바퀴 직후 GPS가 돌아왔을 때의 중복 카운트 방지)
+    // 2026-12-20: 직전 바퀴 이후 위치가 계속 정확했다면 이 규칙을 쓰지 않는다 — 사용자 원칙
+    // "어디서든 출발한 지점에 도착하면 1바퀴". 잘못 배운 거리(1,384m)로 실제 통과를 버리던 문제
     final learned = _learnedLapMeters;
-    if (learned != null && sinceLapMeters < learned * 0.6) {
+    if (learned != null && _lapIntervalHadUnreliableGps && sinceLapMeters < learned * 0.6) {
       FileLogger.instance.log(
         '[LAP] 통과 감지했으나 보류(거리 미달) | 최근접=${_lapClosestSinceLeft.toStringAsFixed(1)}m '
         '이번랩=${sinceLapMeters.toStringAsFixed(0)}m 학습랩=${learned.toStringAsFixed(0)}m',
@@ -1541,7 +1542,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _saveLapMemory();
       FileLogger.instance.log(
         '[LAP] 한 바퀴 거리 학습 ${sinceLapMeters.toStringAsFixed(0)}m '
-        '(중앙값=${_learnedLapMeters!.toStringAsFixed(0)}m, 표본 ${_reliableLapMeters.length}개)',
+        '(비슷한 바퀴 중앙값=${consistentLapMeters(_reliableLapMeters)?.toStringAsFixed(0) ?? "아직 없음"}, '
+        '표본 ${_reliableLapMeters.length}개)',
       );
     }
     _lastLapSeconds = lapSeconds;

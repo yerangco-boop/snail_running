@@ -174,4 +174,20 @@ void main() {
       expect(d.inVehicle, isFalse);
     });
   });
+
+  group('consistentLapMeters (12/20)', () {
+    test('한 번뿐인 거리는 믿지 않음 — 12/15 코스 밖 1,384m', () {
+      expect(consistentLapMeters([1384]), isNull);
+      expect(consistentLapMeters([1384, 831]), isNull);
+    });
+    test('비슷한 바퀴 2개면 그 중앙값', () {
+      expect(consistentLapMeters([240, 250]), 250);
+    });
+    test('튀는 바퀴가 섞여도 비슷한 묶음을 고름', () {
+      expect(consistentLapMeters([1384, 241, 246, 239, 248]), 246);
+    });
+    test('빈 목록은 null', () {
+      expect(consistentLapMeters([]), isNull);
+    });
+  });
 }
