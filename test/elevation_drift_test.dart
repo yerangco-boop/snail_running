@@ -63,4 +63,13 @@ void main() {
       expect(fixed[i] == null, raw[i] == null);
     }
   });
+
+  test('집(7층)에서 시작해 옥상(11층)을 돌면 +12m는 흘러간 양으로 빼지 않는다 (12/22)', () {
+    // 첫 점은 폰에 남아 있던 지난번 위치(옥상 위 한 점) — 높이는 시작 버튼을 누른 집 높이 0m
+    final pts = _loops(5);
+    final raw = <double?>[
+      for (var i = 0; i < pts.length; i++) i < 3 ? 0.0 : 12.0,
+    ];
+    expect(removeDriftAtStart(pts, raw), raw);
+  });
 }

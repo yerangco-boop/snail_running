@@ -44,6 +44,9 @@ class ElevationProfile {
     // 기압계 높이처럼 잡음이 작은 값은 덜 다듬고 더 작은 오르내림도 인정할 수 있게 열어 둠
     int smoothRadius = ElevationProfile.smoothRadius,
     double climbThresholdM = ElevationProfile.climbThresholdM,
+    // 기압계 높이처럼 이미 "시작 버튼을 누른 곳 = 0m"인 값이면 true (2026-12-22).
+    // 첫 점으로 다시 맞추지 않고, 양 끝은 덜 다듬어 시작 직후의 층 이동이 번지지 않게 함.
+    bool relativeToRunStart = false,
   }) {
     final n = math.min(points.length, altitudes.length);
     if (n < minPoints) return null;
@@ -72,8 +75,12 @@ class ElevationProfile {
     if (raw.length < minPoints) return null;
 
     final smoothed = List<double>.generate(raw.length, (i) {
-      final from = math.max(0, i - smoothRadius);
-      final to = math.min(raw.length - 1, i + smoothRadius);
+      // relativeToRunStart면 양 끝으로 갈수록 창을 좌우 같게 줄여 첫 점·끝 점은 원본 그대로 둠
+      final r = relativeToRunStart
+          ? math.min(smoothRadius, math.min(i, raw.length - 1 - i))
+          : smoothRadius;
+      final from = math.max(0, i - r);
+      final to = math.min(raw.length - 1, i + r);
       var sum = 0.0;
       for (var j = from; j <= to; j++) {
         sum += raw[j];
@@ -81,7 +88,7 @@ class ElevationProfile {
       return sum / (to - from + 1);
     });
 
-    final base = smoothed.first;
+    final base = relativeToRunStart ? 0.0 : smoothed.first;
     final heights = smoothed.map((h) => h - base).toList();
 
     // 오르막/내리막 합계: 직전 꼭짓점(ref)에서 threshold 이상 벌어져야 방향이 정해지고,
@@ -143,11 +150,16 @@ class ElevationProfile {
 /// 출발 자리로 돌아온 적이 없으면 아무것도 바꾸지 않음.
 /// 반경 8m·최소 30점 간격은 임의로 정한 값 — 12/2 기록에서 운동장을 떠나는 길(출발 자리에서
 /// 9.8m, 이미 오르는 중)이 기준점으로 잡히지 않는 크기로 고름.
+/// 직전 기준점보다 [maxJumpM] 넘게 벌어진 통과는 날씨로 흘러간 게 아니므로 기준점으로 쓰지 않음
+/// (2026-12-22). 첫 위치가 폰에 남아 있던 지난번 위치일 때(제주: 7층에서 시작 → 11층 옥상 코스)
+/// 옥상을 돌 때마다 +12m가 "흘러간 양"으로 잡혀 그래프가 V자로 망가졌음.
+/// 날씨로는 30분에 1~2m(12/2 -1.5m, 12/3 바퀴 사이 최대 1.4m)라 3m는 넘지 않음 — 3m는 임의로 정한 값.
 List<double?> removeDriftAtStart(
   List<LatLng> points,
   List<double?> heights, {
   double radiusM = 8,
   int minGapPoints = 30,
+  double maxJumpM = 3,
 }) {
   final n = math.min(points.length, heights.length);
   if (n == 0 || heights.first == null) return heights;
@@ -162,8 +174,11 @@ List<double?> removeDriftAtStart(
   void closePass() {
     final b = best;
     if (b != null && b - anchorIndex.last >= minGapPoints) {
-      anchorIndex.add(b);
-      anchorDrift.add(heights[b]! - base);
+      final drift = heights[b]! - base;
+      if ((drift - anchorDrift.last).abs() <= maxJumpM) {
+        anchorIndex.add(b);
+        anchorDrift.add(drift);
+      }
     }
     best = null;
     bestDist = double.infinity;

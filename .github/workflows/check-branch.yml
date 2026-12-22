@@ -23,4 +23,4 @@ jobs:
       - name: Analyze
         run: flutter analyze --no-fatal-infos --no-fatal-warnings lib
       - name: Test
-        run: flutter test test/measurement_filters_test.dart
+        run: flutter test test/measurement_filters_test.dart test/elevation_drift_test.dart test/elevation_profile_test.dart

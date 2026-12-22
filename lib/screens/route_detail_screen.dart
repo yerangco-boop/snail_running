@@ -50,6 +50,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
         totalDistanceKm: r.distanceKm,
         smoothRadius: 2,
         climbThresholdM: 1.5,
+        // 시작 버튼을 누른 곳 = 0m (집에서 누르고 옥상에 오르면 그 층 이동도 보임)
+        relativeToRunStart: true,
       );
       _elevationFromBaro = _elevation != null;
     }

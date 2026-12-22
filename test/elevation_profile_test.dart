@@ -48,4 +48,23 @@ void main() {
     // 마지막 고도 점은 인덱스 48 → 경로 전체(49구간) 중 48/49 지점
     expect(e.distanceKm.last, closeTo(2.0 * 48 / 49, 0.001));
   });
+
+  test('시작 기준(기압계): 집 → 옥상 12m → 평평 → 집이면 오르막·내리막 각 12m, 시작은 0m (12/22)', () {
+    final pts = _line(300);
+    final h = List<double?>.generate(300, (i) => (i < 3 || i > 296) ? 0.0 : 12.0);
+    final e = ElevationProfile.compute(pts, h, smoothRadius: 2, climbThresholdM: 1.5, relativeToRunStart: true)!;
+    expect(e.heightM.first, 0);
+    expect(e.heightM.last, 0);
+    expect(e.maxM, closeTo(12, 0.01));
+    expect(e.ascentM, closeTo(12, 0.01));
+    expect(e.descentM, closeTo(12, 0.01));
+  });
+
+  test('시작 기준(기압계): 첫 점이 이미 옥상(+10m)이면 그래프도 +10m에서 시작한다', () {
+    final pts = _line(100);
+    final h = List<double?>.generate(100, (i) => 10.0);
+    final e = ElevationProfile.compute(pts, h, smoothRadius: 2, climbThresholdM: 1.5, relativeToRunStart: true)!;
+    expect(e.heightM.first, 10);
+    expect(e.ascentM, 0);
+  });
 }
