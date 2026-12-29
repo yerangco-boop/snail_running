@@ -1470,7 +1470,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         (baroH - _lapAnchorBaroH!).abs() >= _lapFloorChangeMeters) {
       FileLogger.instance.log(
         '[LAP] 층 이동 감지(${(baroH - _lapAnchorBaroH!).toStringAsFixed(1)}m) → '
-        '${_lapReanchorWaitSeconds}초 뒤 기준점 다시 설정',
+        '$_lapReanchorWaitSeconds초 뒤 기준점 다시 설정',
       );
       _lapStartPoint = null;
       _lapAnchorBaroH = baroH;
