@@ -127,6 +127,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   // 바퀴 기준점은 이보다 정확한 측위로만 잡는다 (9/9에 acc=98.4m 첫 측위가 기준점이
   // 되면서 모든 바퀴의 최근접이 30m씩 밀렸음)
   static const double _lapAnchorMaxAccuracyMeters = 20.0;
+  // 첫 바퀴 전, 기준점에서 기압계 높이가 이만큼 바뀌면 층을 옮긴 것으로 보고 기준점을 다시 잡는다
+  // (2026-12-29). 제주: 7층 집에서 시작 → 11층 옥상 코스라 기준점이 집 안(삼각형 코스 한가운데
+  // 아래)에 잡혀, 옥상을 한 바퀴 도는 동안 32m 접근 범위에 여러 번 들어와 바퀴가 더 세어졌음
+  // (12/22 12바퀴·12/28 15바퀴, 실제 약 10바퀴). 2.5m(한 층 약 3m)·10초는 임의로 정한 값
+  static const double _lapFloorChangeMeters = 2.5;
+  static const int _lapReanchorWaitSeconds = 10;
+  double? _lapAnchorBaroH;
+  int _lapReanchorAfterSeconds = 0;
   static const double _maxPlausibleSpeedKmh = 25.0; // 이보다 빠른 순간 속도는 GPS 튐으로 간주 (아래 "캡" 참고)
   // 연속으로 정확도 기준을 못 넘는 상태가 몇 초나 지속되는지 진단하기 위한 카운터
   int _gpsRejectStreak = 0;
@@ -914,6 +922,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _goodSpeedMeters = 0.0;
     _goodSpeedSeconds = 0.0;
     _lapStartPoint = null;
+    _lapAnchorBaroH = null;
+    _lapReanchorAfterSeconds = 0;
     _lapCount = 0;
     _hasLeftLapZone = false;
     _lapCompletionPoints.clear();
@@ -1449,9 +1459,29 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // 약 30m 어긋난 채 고정되니, 매 바퀴 "최근접"이 실제로는 몇 m를 스쳐 지나가는데도
     // 30.4 / 30.5 / 29.0 / 30.5 / 29.8m로 일정하게 찍혔음(= 고정 오프셋의 증거).
     // 기준점만 정확도 게이트를 두고, 일단 잡힌 뒤의 판정에는 모든 포인트를 그대로 쓴다.
+    final baroH = _barometer.relativeHeightM;
+    // 층 이동(엘리베이터·계단): 첫 바퀴 전이고 아직 기준점 근처일 때만, 도착 10초 뒤
+    // 정확한 측위로 기준점을 다시 잡는다 — 엘리베이터에서 내린 직후 좌표는 아직 집 쪽에 끌려 있음
+    if (_lapStartPoint != null &&
+        _lapCount == 0 &&
+        !_hasLeftLapZone &&
+        baroH != null &&
+        _lapAnchorBaroH != null &&
+        (baroH - _lapAnchorBaroH!).abs() >= _lapFloorChangeMeters) {
+      FileLogger.instance.log(
+        '[LAP] 층 이동 감지(${(baroH - _lapAnchorBaroH!).toStringAsFixed(1)}m) → '
+        '${_lapReanchorWaitSeconds}초 뒤 기준점 다시 설정',
+      );
+      _lapStartPoint = null;
+      _lapAnchorBaroH = baroH;
+      _lapReanchorAfterSeconds = _seconds + _lapReanchorWaitSeconds;
+    }
     if (_lapStartPoint == null) {
+      if (_seconds < _lapReanchorAfterSeconds) return;
       if (accuracyMeters > _lapAnchorMaxAccuracyMeters) return;
       _lapStartPoint = point;
+      _lapAnchorBaroH = baroH;
+      _lapMaxAwayMeters = 0.0;
       FileLogger.instance.log(
         '[LAP] 기준점 설정 (acc=${accuracyMeters.toStringAsFixed(1)}m)',
       );
@@ -1758,6 +1788,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _routeBaroHeights.clear();
       _emaPoint = null;
       _lapStartPoint = null;
+      _lapAnchorBaroH = null;
+      _lapReanchorAfterSeconds = 0;
       _lapCount = 0;
       _hasLeftLapZone = false;
       _lapCompletionPoints.clear();
